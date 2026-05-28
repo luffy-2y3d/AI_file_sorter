@@ -1,0 +1,407 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "MainApp.hpp"
+#include "MainAppTestAccess.hpp"
+#include "Settings.hpp"
+#include "TestHelpers.hpp"
+#include "Utils.hpp"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QToolButton>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <unordered_set>
+#include <vector>
+
+#ifndef _WIN32
+namespace {
+
+void create_visual_llm_files()
+{
+    const std::string model_url = "https://example.com/llava-model.gguf";
+    const std::string mmproj_url = "https://example.com/mmproj-model-f16.gguf";
+
+    const std::filesystem::path model_path =
+        Utils::make_default_path_to_file_from_download_url(model_url);
+    const std::filesystem::path mmproj_path =
+        Utils::make_default_path_to_file_from_download_url(mmproj_url);
+
+    std::filesystem::create_directories(model_path.parent_path());
+    std::ofstream(model_path.string(), std::ios::binary).put('x');
+    std::ofstream(mmproj_path.string(), std::ios::binary).put('x');
+}
+
+} // namespace
+
+TEST_CASE("Image analysis checkboxes enable and enforce rename-only behavior") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+    EnvVarGuard model_guard("LLAVA_MODEL_URL", std::string("https://example.com/llava-model.gguf"));
+    EnvVarGuard mmproj_guard("LLAVA_MMPROJ_URL", std::string("https://example.com/mmproj-model-f16.gguf"));
+
+    create_visual_llm_files();
+
+    Settings settings;
+    settings.set_analyze_images_by_content(false);
+    settings.set_offer_rename_images(false);
+    settings.set_rename_images_only(false);
+    REQUIRE(settings.save());
+
+    MainApp window(settings, /*development_mode=*/false);
+
+    QCheckBox* analyze = MainAppTestAccess::analyze_images_checkbox(window);
+    QCheckBox* process_only = MainAppTestAccess::process_images_only_checkbox(window);
+    QCheckBox* add_date_category = MainAppTestAccess::add_image_date_to_category_checkbox(window);
+    QCheckBox* add_date_place = MainAppTestAccess::add_image_date_place_to_filename_checkbox(window);
+    QCheckBox* add_media_metadata =
+        MainAppTestAccess::add_audio_video_metadata_to_filename_checkbox(window);
+    QCheckBox* offer = MainAppTestAccess::offer_rename_images_checkbox(window);
+    QCheckBox* rename_only = MainAppTestAccess::rename_images_only_checkbox(window);
+
+    REQUIRE(analyze != nullptr);
+    REQUIRE(process_only != nullptr);
+    REQUIRE(add_date_category != nullptr);
+    REQUIRE(add_date_place != nullptr);
+    REQUIRE(add_media_metadata != nullptr);
+    REQUIRE(offer != nullptr);
+    REQUIRE(rename_only != nullptr);
+
+    REQUIRE_FALSE(analyze->isChecked());
+    REQUIRE_FALSE(process_only->isEnabled());
+    REQUIRE_FALSE(add_date_category->isEnabled());
+    REQUIRE_FALSE(add_date_place->isEnabled());
+    REQUIRE(add_media_metadata->isEnabled());
+    REQUIRE(add_media_metadata->isChecked());
+    REQUIRE_FALSE(offer->isEnabled());
+    REQUIRE_FALSE(rename_only->isEnabled());
+
+    analyze->setChecked(true);
+    REQUIRE(process_only->isEnabled());
+    REQUIRE(add_date_category->isEnabled());
+    REQUIRE_FALSE(add_date_place->isEnabled());
+    REQUIRE(add_media_metadata->isEnabled());
+    REQUIRE(offer->isEnabled());
+    REQUIRE(rename_only->isEnabled());
+
+    add_date_category->setChecked(true);
+    REQUIRE(settings.get_add_image_date_to_category());
+
+    add_media_metadata->setChecked(false);
+    REQUIRE_FALSE(settings.get_add_audio_video_metadata_to_filename());
+
+    offer->setChecked(true);
+    REQUIRE(add_date_place->isEnabled());
+    add_date_place->setChecked(true);
+    REQUIRE(settings.get_add_image_date_place_to_filename());
+
+    rename_only->setChecked(true);
+    REQUIRE(offer->isChecked());
+    REQUIRE_FALSE(add_date_category->isEnabled());
+
+    offer->setChecked(false);
+    REQUIRE_FALSE(add_date_place->isEnabled());
+    REQUIRE(add_date_place->isChecked());
+    REQUIRE_FALSE(rename_only->isChecked());
+    REQUIRE(add_date_category->isEnabled());
+    REQUIRE(add_date_category->isChecked());
+}
+
+TEST_CASE("Top-level analysis rows share the same leading edge") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+
+    Settings settings;
+    REQUIRE(settings.save());
+
+    MainApp window(settings, /*development_mode=*/false);
+    window.show();
+    QApplication::processEvents();
+
+    QCheckBox* analyze_documents = MainAppTestAccess::analyze_documents_checkbox(window);
+    QCheckBox* analyze_images = MainAppTestAccess::analyze_images_checkbox(window);
+    QCheckBox* add_media_metadata =
+        MainAppTestAccess::add_audio_video_metadata_to_filename_checkbox(window);
+
+    REQUIRE(analyze_documents != nullptr);
+    REQUIRE(analyze_images != nullptr);
+    REQUIRE(add_media_metadata != nullptr);
+
+    CHECK(add_media_metadata->x() == analyze_documents->x());
+    CHECK(add_media_metadata->x() == analyze_images->x());
+}
+
+TEST_CASE("Analysis toggles use disclosure indicators instead of toolbutton arrows") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+
+    Settings settings;
+    REQUIRE(settings.save());
+
+    MainApp window(settings, /*development_mode=*/false);
+
+    QToolButton* image_toggle = MainAppTestAccess::image_options_toggle_button(window);
+    QToolButton* document_toggle = MainAppTestAccess::document_options_toggle_button(window);
+
+    REQUIRE(image_toggle != nullptr);
+    REQUIRE(document_toggle != nullptr);
+
+    CHECK(image_toggle->arrowType() == Qt::NoArrow);
+    CHECK(document_toggle->arrowType() == Qt::NoArrow);
+    CHECK(image_toggle->isCheckable());
+    CHECK(document_toggle->isCheckable());
+}
+
+TEST_CASE("Image rename-only does not disable categorization unless processing images only") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+    EnvVarGuard model_guard("LLAVA_MODEL_URL", std::string("https://example.com/llava-model.gguf"));
+    EnvVarGuard mmproj_guard("LLAVA_MMPROJ_URL", std::string("https://example.com/mmproj-model-f16.gguf"));
+
+    create_visual_llm_files();
+
+    Settings settings;
+    settings.set_analyze_images_by_content(false);
+    settings.set_offer_rename_images(false);
+    settings.set_rename_images_only(false);
+    settings.set_process_images_only(false);
+    REQUIRE(settings.save());
+
+    MainApp window(settings, /*development_mode=*/false);
+
+    QCheckBox* categorize_files = MainAppTestAccess::categorize_files_checkbox(window);
+    QCheckBox* analyze = MainAppTestAccess::analyze_images_checkbox(window);
+    QCheckBox* process_only = MainAppTestAccess::process_images_only_checkbox(window);
+    QCheckBox* rename_only = MainAppTestAccess::rename_images_only_checkbox(window);
+
+    REQUIRE(categorize_files != nullptr);
+    REQUIRE(analyze != nullptr);
+    REQUIRE(process_only != nullptr);
+    REQUIRE(rename_only != nullptr);
+
+    analyze->setChecked(true);
+    rename_only->setChecked(true);
+    CHECK(categorize_files->isEnabled());
+
+    process_only->setChecked(true);
+    CHECK_FALSE(categorize_files->isEnabled());
+}
+
+TEST_CASE("Document rename-only does not disable categorization unless processing documents only") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+
+    Settings settings;
+    settings.set_analyze_documents_by_content(false);
+    settings.set_offer_rename_documents(false);
+    settings.set_rename_documents_only(false);
+    settings.set_process_documents_only(false);
+    REQUIRE(settings.save());
+
+    MainApp window(settings, /*development_mode=*/false);
+
+    QCheckBox* categorize_files = MainAppTestAccess::categorize_files_checkbox(window);
+    QCheckBox* analyze = MainAppTestAccess::analyze_documents_checkbox(window);
+    QCheckBox* process_only = MainAppTestAccess::process_documents_only_checkbox(window);
+    QCheckBox* rename_only = MainAppTestAccess::rename_documents_only_checkbox(window);
+
+    REQUIRE(categorize_files != nullptr);
+    REQUIRE(analyze != nullptr);
+    REQUIRE(process_only != nullptr);
+    REQUIRE(rename_only != nullptr);
+
+    analyze->setChecked(true);
+    rename_only->setChecked(true);
+    CHECK(categorize_files->isEnabled());
+
+    process_only->setChecked(true);
+    CHECK_FALSE(categorize_files->isEnabled());
+}
+
+TEST_CASE("Document analysis ignores other files when categorize files is off") {
+    std::vector<FileEntry> files = {
+        {"/tmp/photo.jpg", "photo.jpg", FileType::File},
+        {"/tmp/report.pdf", "report.pdf", FileType::File},
+        {"/tmp/archive.bin", "archive.bin", FileType::File},
+        {"/tmp/folder", "folder", FileType::Directory}
+    };
+    std::unordered_set<std::string> renamed_files;
+
+    auto contains = [](const std::vector<FileEntry>& entries, const std::string& name) {
+        return std::any_of(entries.begin(),
+                           entries.end(),
+                           [&name](const FileEntry& entry) { return entry.file_name == name; });
+    };
+
+    std::vector<FileEntry> image_entries;
+    std::vector<FileEntry> document_entries;
+    std::vector<FileEntry> other_entries;
+
+    MainAppTestAccess::split_entries_for_analysis(files,
+                                                  false,
+                                                  true,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  renamed_files,
+                                                  image_entries,
+                                                  document_entries,
+                                                  other_entries);
+
+    CHECK(image_entries.empty());
+    CHECK(contains(document_entries, "report.pdf"));
+    CHECK_FALSE(contains(other_entries, "photo.jpg"));
+    CHECK_FALSE(contains(other_entries, "archive.bin"));
+    CHECK(contains(other_entries, "folder"));
+}
+
+TEST_CASE("Image analysis toggle disables when dialog closes without downloads") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+    EnvVarGuard model_guard("LLAVA_MODEL_URL", std::string("https://example.com/llava-model.gguf"));
+    EnvVarGuard mmproj_guard("LLAVA_MMPROJ_URL", std::string("https://example.com/mmproj-model-f16.gguf"));
+
+    Settings settings;
+    settings.set_analyze_images_by_content(false);
+    settings.set_offer_rename_images(false);
+    settings.set_rename_images_only(false);
+    REQUIRE(settings.save());
+
+    MainApp window(settings, /*development_mode=*/false);
+    MainAppTestAccess::set_visual_llm_available_probe(window, []() { return false; });
+    MainAppTestAccess::set_llm_selection_runner(window, []() {});
+    MainAppTestAccess::set_image_analysis_prompt_override(window, []() { return true; });
+
+    QCheckBox* analyze = MainAppTestAccess::analyze_images_checkbox(window);
+    REQUIRE(analyze != nullptr);
+
+    analyze->setChecked(true);
+    REQUIRE_FALSE(analyze->isChecked());
+    REQUIRE_FALSE(settings.get_analyze_images_by_content());
+}
+
+TEST_CASE("Image analysis toggle cancels when user declines download") {
+    EnvVarGuard platform_guard("QT_QPA_PLATFORM", std::string("offscreen"));
+    QtAppContext qt_context;
+
+    TempDir temp;
+    EnvVarGuard home_guard("HOME", temp.path().string());
+    EnvVarGuard config_guard("AI_FILE_SORTER_CONFIG_DIR", temp.path().string());
+    EnvVarGuard model_guard("LLAVA_MODEL_URL", std::string("https://example.com/llava-model.gguf"));
+    EnvVarGuard mmproj_guard("LLAVA_MMPROJ_URL", std::string("https://example.com/mmproj-model-f16.gguf"));
+
+    Settings settings;
+    settings.set_analyze_images_by_content(false);
+    settings.set_offer_rename_images(false);
+    settings.set_rename_images_only(false);
+    REQUIRE(settings.save());
+
+    bool dialog_opened = false;
+    MainApp window(settings, /*development_mode=*/false);
+    MainAppTestAccess::set_visual_llm_available_probe(window, []() { return false; });
+    MainAppTestAccess::set_llm_selection_runner(window, [&dialog_opened]() { dialog_opened = true; });
+    MainAppTestAccess::set_image_analysis_prompt_override(window, []() { return false; });
+
+    QCheckBox* analyze = MainAppTestAccess::analyze_images_checkbox(window);
+    REQUIRE(analyze != nullptr);
+
+    analyze->setChecked(true);
+    REQUIRE_FALSE(analyze->isChecked());
+    REQUIRE_FALSE(settings.get_analyze_images_by_content());
+    REQUIRE_FALSE(dialog_opened);
+}
+
+TEST_CASE("Already-renamed images skip vision analysis") {
+    std::vector<FileEntry> files = {
+        {"/tmp/renamed.png", "renamed.png", FileType::File},
+        {"/tmp/other.png", "other.png", FileType::File},
+        {"/tmp/doc.txt", "doc.txt", FileType::File},
+        {"/tmp/folder", "folder", FileType::Directory}
+    };
+    std::unordered_set<std::string> renamed_files = {"renamed.png"};
+
+    auto contains = [](const std::vector<FileEntry>& entries, const std::string& name) {
+        return std::any_of(entries.begin(),
+                           entries.end(),
+                           [&name](const FileEntry& entry) { return entry.file_name == name; });
+    };
+
+    std::vector<FileEntry> image_entries;
+    std::vector<FileEntry> document_entries;
+    std::vector<FileEntry> other_entries;
+
+    SECTION("categorization uses filename when already renamed") {
+        MainAppTestAccess::split_entries_for_analysis(files,
+                                                      true,
+                                                      false,
+                                                      false,
+                                                      false,
+                                                      false,
+                                                      false,
+                                                      true,
+                                                      false,
+                                                      renamed_files,
+                                                      image_entries,
+                                                      document_entries,
+                                                      other_entries);
+
+        CHECK_FALSE(contains(image_entries, "renamed.png"));
+        CHECK_FALSE(contains(document_entries, "renamed.png"));
+        CHECK(contains(other_entries, "renamed.png"));
+        CHECK(contains(image_entries, "other.png"));
+        CHECK_FALSE(contains(document_entries, "other.png"));
+        CHECK(contains(other_entries, "doc.txt"));
+        CHECK(contains(other_entries, "folder"));
+    }
+
+    SECTION("rename-only skips already-renamed images entirely") {
+        MainAppTestAccess::split_entries_for_analysis(files,
+                                                      true,
+                                                      false,
+                                                      false,
+                                                      false,
+                                                      true,
+                                                      false,
+                                                      true,
+                                                      false,
+                                                      renamed_files,
+                                                      image_entries,
+                                                      document_entries,
+                                                      other_entries);
+
+        CHECK_FALSE(contains(image_entries, "renamed.png"));
+        CHECK_FALSE(contains(document_entries, "renamed.png"));
+        CHECK_FALSE(contains(other_entries, "renamed.png"));
+        CHECK(contains(image_entries, "other.png"));
+        CHECK_FALSE(contains(document_entries, "other.png"));
+    }
+}
+#endif
