@@ -47,6 +47,16 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Clone submodules manually
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "app/include/external/llama.cpp/CMakeLists.txt")) {
+            git clone https://github.com/ggerganov/llama.cpp.git app/include/external/llama.cpp
+          }
+          if (-not (Test-Path "external/Catch2/CMakeLists.txt")) {
+            git clone https://github.com/catchorg/Catch2.git external/Catch2
+          }
+
       - name: Enable long paths
         run: git config --system core.longpaths true
 
