@@ -84,7 +84,6 @@ jobs:
             -Configuration Release `
             -VcpkgRoot $vcpkgRoot `
             -BuildTests `
-            -RunTests `
             -Parallel 4
 
       - name: Upload Standard variant

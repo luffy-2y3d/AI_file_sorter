@@ -19,7 +19,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $appDir = $scriptDir
 $llamaDir = Join-Path $appDir "include/external/llama.cpp"
 $legacySharedVcpkgInstalledDir = Join-Path $appDir "build-windows\\vcpkg_installed"
-$dedicatedSharedVcpkgInstalledDir = Join-Path $appDir "build-windows-vcpkg_installed"
+$dedicatedSharedVcpkgInstalledDir = Join-Path $appDir "build-windows/vcpkg_installed"
 $sharedVcpkgInstalledDir = if (Test-Path $legacySharedVcpkgInstalledDir) {
     $legacySharedVcpkgInstalledDir
 } else {
