@@ -60,6 +60,9 @@ jobs:
       - name: Enable long paths
         run: git config --system core.longpaths true
 
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Set up vcpkg
         shell: pwsh
         run: |
